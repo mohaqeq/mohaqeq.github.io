@@ -2,52 +2,60 @@
 title: "Teaching kids to make games on a phone (in German)"
 date: 2026-01-19
 tags: [python, teaching, games, pygame-zero, android]
-summary: "A German-language tutorial for children: thirteen small Pygame Zero games that run on an Android phone with Pydroid 3, from drawing shapes to a space shooter."
+summary: "In Fang den Ball, changing 80 to 40 makes the game harder. It’s one of thirteen Python examples children can edit and play on an Android phone."
 ---
 
-Children today usually have a phone or tablet long before they have a laptop. So instead of asking "do you have a
-computer?", I wrote a game-programming tutorial that runs where they already are: on Android, in
-[Pydroid 3](https://play.google.com/store/apps/details?id=ru.iiec.pydroid3), with
-[Pygame Zero](https://pygame-zero.readthedocs.io/).
+Open [Fang den Ball](https://github.com/mohaqeq/pygame-zero-tutorial/blob/HEAD/spiele/03_fang_den_ball.py)
+and find this line.
 
-It's in German, because it was written for German-speaking kids:
-[mohaqeq/pygame-zero-tutorial](https://github.com/mohaqeq/pygame-zero-tutorial).
+```python
+faenger_breite = 80
+```
 
-## Why Pygame Zero
+Change the 80 to 40. How much harder is it to catch the ball now?
 
-Pygame Zero removes almost all boilerplate. You define `draw()` and `update()`, and the framework runs the game loop.
-A child's first program draws something within minutes, which is what keeps them going. Touch input maps onto the mouse
-events, so the same code works on a phone screen.
+That's the kind of exercise I had in mind when I wrote my
+[German Python tutorial](https://github.com/mohaqeq/pygame-zero-tutorial). I wanted a child with an Android
+phone to be able to make a guess, change a line and play again. Even on a phone keyboard, typing two digits
+is easy enough.
 
-## Two parts, thirteen games
+## Try keeping your hands off the screen
 
-**Part 1: Basics, no images needed.** Every game is drawn with shapes, so there are no assets to download or lose:
+A yellow ball drops towards a green rectangle. Tap the screen and the rectangle jumps under your finger.
+Catch the ball and you get a point. The next ball falls a little faster. Miss one and you're back to zero.
 
-1. Drawing shapes
-2. Understanding touch input
-3. *Fang den Ball* (catch the ball)
-4. A jumping box, like the Chrome dinosaur
-5. *Flappy Box*, like Flappy Bird
-6. Ping pong against the computer
-7. Breakout
-8. On-screen buttons for control
+Now start the game again and don't touch anything. The first ball starts in the middle, right above the
+catcher. You get a point for doing absolutely nothing.
 
-**Part 2: Images and sound.** Once the logic makes sense, sprites and sounds make it feel like a "real" game:
+Where in the program did we tell the ball to keep falling while we wait for the next tap?
 
-1. Flappy Bird with images
-2. Collecting coins
-3. A space shooter
-4. Ping pong with effects
-5. Animations
+[Pygame Zero](https://pygame-zero.readthedocs.io/) runs the game loop for us.[^loop] In `update()` the ball falls a
+few pixels and the game checks for a catch. In `draw()` we paint the new picture. Only the catcher needs
+to hear about a tap, which arrives in a function with the slightly odd name `on_mouse_down(pos)`.
+There's no mouse on the phone.
 
-## How the material is built
+## Thirteen small programs
 
-- **One idea per game.** Each game adds one concept: coordinates, then input, then collision, gravity, a computer
-  opponent, buttons.
-- **Games kids already know.** Recreating a dinosaur jump or Flappy Bird gives them an immediate goal and a way to judge
-  whether it works.
-- **Shapes before sprites.** Part 1 needs no images at all, so nothing can go wrong with files on a phone.
-- **Short, readable code** with German comments, meant to be typed in and changed, not just run.
+The [first eight](https://github.com/mohaqeq/pygame-zero-tutorial/blob/HEAD/Tutorial_Teil1_Grundlagen.md)
+use circles and rectangles. We draw shapes, try touch input and put the two together in *Fang den Ball*.
+Then we make a box jump over obstacles and another fly through gaps. Ping pong gets a computer opponent,
+Breakout gets bricks, and the last example shows how to draw buttons you can press.
 
-If you know a German-speaking kid with a phone and some curiosity, the tutorial starts with
-`Tutorial_Teil1_Grundlagen.md`.
+I saved images and sound for [part two](https://github.com/mohaqeq/pygame-zero-tutorial/blob/HEAD/Tutorial_Teil2_Bilder_und_Sound.md).
+By then, if a picture fails to load, you already know how to get a moving box on the screen. We revisit
+the flying game with a bird, collect coins, make a space shooter, add effects to ping pong and finish
+with animation.
+
+To follow along, install [Pydroid 3](https://play.google.com/store/apps/details?id=ru.iiec.pydroid3)
+and the Pydroid repository plugin. Open Pip in Pydroid and install `pgzero`. The German instructions
+start in `Tutorial_Teil1_Grundlagen.md`, and the programs have German comments too.
+
+One more thing to try in *Fang den Ball*. Set `faenger_breite = WIDTH` and leave the phone on the table.
+Can the ball ever fall fast enough to get past the catcher?
+
+Watch the score as the ball speeds up. Even if it jumps past the bottom of the screen in one step,
+the game checks for a catch first. With a catcher that wide, every ball scores a point. Now try
+swapping the two checks in `update()`.
+
+[^loop]: In the words of the [Wikipedia article on game programming](https://en.wikipedia.org/w/index.php?oldid=1049193917),
+    “The game loop allows the game to run smoothly regardless of a user's input or lack thereof.”

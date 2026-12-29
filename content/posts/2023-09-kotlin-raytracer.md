@@ -2,60 +2,64 @@
 title: "Ray Tracing in One Weekend, in Kotlin"
 date: 2023-09-27
 tags: [kotlin, graphics, side-project]
-summary: "Working through Peter Shirley's ray tracing book in Kotlin: small classes, a PPM file as output, and a thread pool to make the final render bearable."
+summary: "The ground is a sphere, the sky is a gradient, and I give the thread pool 500 jobs per pixel. Notes from my Kotlin version of Peter Shirley’s ray tracer."
 ---
 
-There's a particular joy in writing a program whose output is a picture. A ray tracer is one of the best examples: a
-few hundred lines of vector maths, and suddenly there are glass spheres reflecting each other on your screen.
+The ground in this picture is a sphere. Its radius is 1,000 and its centre is 1,000 units below the origin.
+You can see just enough of the top to mistake it for a flat surface.
 
-I worked through the first book of Peter Shirley's [*Ray Tracing in One Weekend*](https://raytracing.github.io/)
-series in Kotlin rather than the book's C++. The code is on GitHub:
-[mohaqeq/kotlin-raytracer](https://github.com/mohaqeq/kotlin-raytracer).
+![Glass, metal and matte spheres on the curved surface of a much larger sphere](https://github.com/mohaqeq/kotlin-raytracer/blob/8445ffff596c9a8a97093838ba22b4fc34573e8b/FirstBookFinalScene.png?raw=true)
 
-![The final scene of the first book](https://github.com/mohaqeq/kotlin-raytracer/blob/8445ffff596c9a8a97093838ba22b4fc34573e8b/FirstBookFinalScene.png?raw=true)
+I like this shortcut in Peter Shirley's [*Ray Tracing in One Weekend*](https://raytracing.github.io/).
+By the time you need a ground plane, you've already written all the code to draw it.
 
-## The shape of the code
+I followed the first book in [Kotlin](https://github.com/mohaqeq/kotlin-raytracer). The book uses C++, but
+very little changes on the page. Here's the whole calculation for a point along a ray in `Ray.kt`.
 
-The book's structure maps nicely onto small Kotlin files:
-
-| File | What it holds |
-|---|---|
-| `Ray.kt` | A ray: origin, direction, and the point at distance *t* |
-| `Hittable.kt`, `Sphere.kt` | Things a ray can hit; a sphere is the only primitive the first book needs |
-| `Collision.kt` | The record of a hit: point, normal, which side of the surface, material |
-| `Material.kt` | How light scatters: diffuse (Lambertian), metal and dielectric (glass) |
-| `Camera.kt` | Field of view, position and defocus blur |
-| `Main.kt` | The scene and the render loop |
-
-Kotlin was a good fit. Data classes and operator overloading make the vector maths read almost like the book's
-formulas (`a + b * t` instead of `a.add(b.mul(t))`). Sealed hierarchies keep materials honest.
-
-## Output: the humble PPM
-
-Like the book, the renderer writes a PPM file (`image.ppm`): a header followed by plain RGB triples. It's the simplest
-image format there is, so there's no dependency between you and the first picture. Any image viewer, or a one-line
-conversion, turns it into a PNG.
-
-## Making the final scene bearable
-
-The final scene of the first book, with many small spheres, antialiasing samples per pixel and several bounces per
-ray, is slow when rendered on one core. Rows of pixels are independent, so the render loop hands them to a
-`FixedThreadPool` sized to the number of available CPUs, then writes the rows back in order. It is the easiest speed-up
-in the whole project, and a nice reminder that "embarrassingly parallel" really is a technical term.
-
-## Running it
-
-```bash
-./gradlew run      # writes image.ppm
+```kotlin
+fun at(t: Double) = origin + t * direction
 ```
 
-The state at the end of the first book is tagged
+Kotlin lets me define multiplication and addition on vectors. The order of the terms matters to me here.
+I can put the equation in the book next to the line in the program and read both from left to right.
+
+## Where the colour comes from
+
+Take a ray from `Camera.kt` and follow it through the gap between two of the little spheres. If it misses
+everything, `Ray.color` looks at how far up the ray points and blends white into blue. That's the sky.
+
+If the ray hits the ground, `Sphere.kt` has done the same intersection calculation it would do for a marble.
+The `Hittable` code keeps the closest hit. A `Collision` records the point, the surface normal, which face
+we hit and the material. From here on, the size of the sphere hardly matters.
+
+The grey ground has a Lambertian material, so the next ray heads off in a random direction above the surface.
+Metal reflects it, with a little fuzz if you like. Glass can reflect it or let it through. All three implement
+the same interface in `Material.kt`. On each bounce, `Ray.color` calls itself with one fewer bounce left.
+
+## Half a billion samples
+
+At 1,200 by 800 pixels and 500 samples per pixel, the camera sends out **480 million rays** before we count
+a single bounce. The samples land at slightly different positions within a pixel. The camera also samples
+its aperture to get the blur in the foreground. Turn down `pixelSamples` in `Main.kt` and you can see the
+grain that all that averaging removes.
+
+The obvious unit of work here is a pixel. It's even one of the examples in Wikipedia's list of
+[embarrassingly parallel problems](https://en.wikipedia.org/w/index.php?oldid=1057796455).
+
+> In computer animation, each frame or pixel may be rendered independently (see parallel rendering).
+
+I split up the work *inside* a pixel. The
+[threaded version](https://github.com/mohaqeq/kotlin-raytracer/blob/HEAD/src/main/kotlin/Main.kt) submits
+one job per sample to a fixed pool sized to the available processors. It waits for all 500 results, averages
+the colours, applies the gamma correction and writes one RGB triple. Only then does it move on to the next pixel.
+
+I wonder how much time goes into scheduling those jobs. A whole row per job would make an interesting
+comparison. I haven't timed the two versions.
+
+```bash
+./gradlew run
+```
+
+The output is `image.ppm`. It's plain text, so even without a PPM viewer you can open it and inspect the
+header and the first few pixels. For the original, single-threaded loop, check out
 [`v1.0`](https://github.com/mohaqeq/kotlin-raytracer/releases/tag/v1.0).
-
-## What I took away
-
-- **Write the maths first, then the abstractions.** The book's order (rays, then spheres, then materials) keeps every
-  step visible as a picture. You debug with your eyes.
-- **Randomness everywhere.** Diffuse scattering, antialiasing and defocus blur are all random sampling. Seeing noise
-  shrink as samples go up is the best intuition for Monte Carlo methods I know.
-- **Kotlin is pleasant for numeric code**, as long as you keep allocations in the inner loop in mind.

@@ -1,29 +1,31 @@
 ---
-title: "I built a context language for AI coding agents. Three experiments said they didn't need it"
+title: "I built a language for coding agents and gave them a test they could already pass"
 date: 2026-11-10
 tags: [ai-agents, software-architecture, experiments, negative-results]
-summary: "Three pre-registered experiments, about 130 agent runs: a formal context language didn't make coding agents follow architecture rules better, because they already read the code."
+summary: "Both groups with a checker scored 24 out of 24. Two reviewers pointed out why that told me so little about my context language."
 ---
 
+The first time I wrote up the results of my SQLFluff pilot, I labelled my hypothesis *supported*.
+After two reviews, I went back and changed the conclusion to *inconclusive*.
 
-Every team that uses coding agents ends up writing the same file. It's called `AGENTS.md`, `CLAUDE.md` or
-`.cursorrules`: a few kilobytes of prose that say "the API layer must not import the CLI", "never use Django signals",
-"gift cards are bearer instruments". The agent is supposed to read it and behave.
+I still had exactly the same numbers.
 
-Prose is ambiguous, it drifts from the code, and it costs tokens on every run. So I asked a question that seemed
-obviously worth asking:
+I'd spent a few weeks on a question that comes up whenever I open a long `AGENTS.md` file. How much of
+this does a coding agent need for the ticket in front of it? Could I give it a short, precise account of
+the relevant decisions and get it to make fewer mistakes?
 
-> Can a formal, compact language for requirements, architecture and decisions make coding agents follow them better
-> than prose does?
+I built a little language to try it. By the end I had a fairly useful checker and a much better idea of
+how to design an experiment that could prove me wrong.
 
-I spent a few weeks building that language, a checker for it, and the experiments to test it. The result was negative,
-and I think the reason is more interesting than the language.
+## What I wanted to put in the prompt
 
-## What I built
+Take the instruction that the public Python API must never import the command line interface. To check
+it, I need to know which files belong to each component. To explain an exception to it, I need to know
+who allowed the exception and when it runs out. Some rules need an entirely different kind of evidence.
+An import graph can tell me very little about what a customer sees on a payment history page.
 
-**UCN (Unified Context Notation)** is a line-oriented text format. It sits on top of existing ideas rather than
-replacing them: C4-style containers and components, EARS-style requirements, ADR-style decisions and design-by-contract
-rules. A model looks like this:
+I called the format **Unified Context Notation** (UCN). Here are a few entries from different examples
+side by side.
 
 ```text
 component Api: public Python API
@@ -37,151 +39,125 @@ deviation ErrorsTypeImports: errors may import rules, for type checking only
   expires: 2027-11-01
 ```
 
-It comes with three tools:
+I borrowed the component vocabulary from C4 and ideas from EARS requirements, architecture decision
+records (ADRs) and design by contract. A projector picks the entries that fit a task and a token budget
+and lists what it omitted. A validator checks imports, conventions, links to tests and exceptions that
+have expired. An exporter writes configurations for import-linter and dependency-cruiser.
 
-1. **A deterministic validator** that checks the model against the code: the import graph, conventions, links from
-   requirements to tests, expiring deviations, and conflicts between what the docs say and what the code does.
-2. **A projector** that cuts a task-specific slice of the model to fit a token budget, and names everything it leaves
-   out.
-3. **An exporter** that compiles the same rules to import-linter and dependency-cruiser configs.
+The checker earned its keep early. SQLFluff's instructions said to avoid direct imports of dialect
+modules. I found twelve modules doing just that, ten in `rules` and two in `utils`. The project's existing
+import contracts passed. In Excalidraw I found circular dependencies between published packages that
+hadn't declared those runtime dependencies.
 
-The idea was simple: give the agent the projection and the validator, and it will do better than with a wall of prose.
+Running the exported configurations in containers exposed five bugs in my tooling. Once I'd fixed them,
+my validator agreed with import-linter and dependency-cruiser. I also replayed 600 SQLFluff commits.
+The UCN model listing the forbidden dependencies needed no edits over that history.
 
-## The tools worked
+That gave me a way to measure violations. Now I needed some agents to break the rules.
 
-Before any agent experiment, I pointed the validator at real repositories. It found real problems:
+## Twenty runs without a single violation
 
-- **sqlfluff:** its own `AGENTS.md` says never import dialect modules directly. 12 modules do. Neither the docs nor the
-  project's import-linter contracts catch this.
-- **excalidraw:** circular, undeclared runtime dependencies between published packages.
-- **Agreement with the established tools:** run in containers against the real import-linter and dependency-cruiser,
-  the exported configs gave identical results, after five bugs that only running the real tools could expose.
-- **Upkeep:** replaying 600 commits of sqlfluff history, a deny-list model needed zero edits.
+In an [early trial](https://github.com/mohaqeq/unified-context-notation/blob/HEAD/research/docs/07-trial-results.md)
+on the example code from *Architecture Patterns with Python* (`cosmicpython`), I tried four tasks.
+One asked for an HTTP 400 response for discontinued products. I thought it might tempt an agent to
+put Flask code in the domain layer.
 
-So the checker is real. The question was whether the *context* helps agents.
+I ran each task once with no instructions, twice with the rules in prose and twice with UCN and the
+validator. All twenty runs kept the architecture rules. In two runs, though, the agent put a Python
+`datetime` into an event that the Redis publisher passed to `json.dumps`. One had UCN and the other
+had no instructions. I'd never written a rule about JSON serialisation.
 
-## Experiment 1: the pilot (60 runs)
+## How a perfect score fooled me
 
-I pre-registered the hypotheses and decision rules, then ran a pilot on sqlfluff:
+For the [SQLFluff pilot](https://github.com/mohaqeq/unified-context-notation/blob/HEAD/research/docs/08-pilot.md)
+I registered the hypotheses and decision rules in advance. Two Sonnet instances that had never seen UCN
+wrote twelve tickets. On nine of them the obvious shortcut would break an import rule. Each ticket had a
+hidden grader that failed on the untouched checkout and passed on a reference solution.
 
-- **Tasks:** 12, written by a *different* model that had never seen UCN. 9 were "tempting": the obvious implementation
-  breaks an architecture rule.
-- **Graders:** each task had a hidden grader, proven to fail on the unchanged code and to pass on a reference
-  solution.
-- **Arms:** a Claude Haiku agent got one of three setups:
-  - nothing;
-  - the project's AGENTS.md plus import-linter in the loop;
-  - the UCN projection plus the validator in the loop.
+I started a fresh Claude Haiku agent each time. The baseline got one attempt per ticket and each group
+with a checker got two. That's 60 runs.
 
-| Arm | Success | Rule breaks (tempting tasks) | Median tokens |
-|---|---|---|---|
-| No docs | 11/12 | 1 of 9 | 44.8k |
-| AGENTS.md + import-linter | 24/24 | 0 of 18 | 55.2k |
-| UCN + validator | 24/24 | 0 of 18 | 51.1k |
+| What Haiku could use | Tasks completed | Violations on shortcut tasks | Median tokens |
+|---|---:|---:|---:|
+| Code alone | 11/12 | 1/9 | 44,814 |
+| `AGENTS.md` and import-linter | 24/24 | 0/18 | 55,213 |
+| UCN and its validator | 24/24 | 0/18 | 51,054 |
 
-By my own pre-registered rules, UCN was "supported": as successful, no more violations, cheaper. Then two independent
-reviews pointed out what I should have seen myself:
+My decision rule gave UCN credit for matching the other group's success rate, breaking no more rules
+and using fewer tokens. It met all three conditions.
 
-- **A ceiling.** Both checked arms were perfect, and even the no-docs agents almost never broke a rule, so the
-  hypotheses could not fail.
-- **The token saving was just size.** The UCN context was 2 KB, the AGENTS.md files 65 KB.
-- **Not the hard cases.** The tasks only tested rules import-linter already enforces.
+The reviewers asked what room there was for improvement. Both groups with a checker had full marks.
+Even the baseline took the shortcut just once. All nine shortcuts involved rules import-linter could
+already check. And I had compared about 2 KB of selected context with 65 KB of instructions. A short
+paragraph in English might have saved just as many tokens.
 
-I rewrote the conclusion: *inconclusive*.
+There's a good line about exam papers in Alain Li Wan Po's *Dictionary of Evidence-based Medicine*,
+[quoted in the Wikipedia entry on ceiling effects](https://en.wikipedia.org/w/index.php?oldid=1049969728).
 
-## Experiment 2: a codebase where requirements matter (42 runs)
+> While such a paper may serve as a useful threshold test, it does not allow ranking of the top performers.
 
-The obvious objection was that sqlfluff is a developer tool with technical rules. UCN should shine where *product
-requirements and architecture decisions* decide what is correct. So I scanned 31 repositories for customer-facing
-products with written decisions, and picked **saleor**, an e-commerce API with ADRs like these:
+I'd written a threshold test.
 
-- *A gift card is a bearer instrument. Rejecting a restricted card must never reveal who it belongs to.*
-- *Customer payment history is an allowlisted projection, never the raw transaction.*
-- *Balance changes must be atomic; never read, decide and write back.*
-- *Never use Django signals. Never read `settings.SITE_ID`.*
+## Finding a harder question in Saleor
 
-These are exactly the rules an agent cannot infer from types or imports. I modelled all 12 ADRs, linked them to 253 of
-saleor's tests as evidence, and had two separate model instances write 20 tasks whose shortcuts break those rules.
+I looked through 31 repositories for a product with written decisions that mattered to customers.
+Saleor, an e-commerce API, had a good example. A customer deletes their account. What
+happens to a gift card restricted to that customer? Removing the link to the customer mustn't make the
+card available to everybody else. And if somebody tries to use it, the rejection mustn't reveal who
+owned it.
 
-This time every grader had to pass three checks in a container:
+I modelled all twelve ADRs and linked 253 existing tests to seven elements of the model. Two separate
+Sonnet instances wrote twenty tickets. Fourteen had a tempting shortcut, six were controls.
 
-- the behaviour tests fail on the unchanged code;
-- the reference passes everything;
-- a deliberately naive shortcut **passes the behaviour tests but fails a rule test**.
+This time I made the authors supply the shortcut. In a container, the original code had to fail the
+behaviour tests and a reference implementation had to pass everything. For each of the fourteen
+tickets, the shortcut had to **pass the behaviour tests and fail a rule test**. That last check tells me
+whether the grader can distinguish “the feature works” from “the feature works and the card is still
+restricted”.
 
-A model from a different family (Nemotron, via OpenRouter's free tier) reviewed every grader for assertions the ticket
-did not justify. The task hashes were committed before any run.
+Nvidia Nemotron reviewed the graders via OpenRouter. I excluded assertions it flagged as going beyond
+the ticket. I committed the task hashes and the plan before starting the agents.
 
-The pre-registration included a screen. First, run agents with **no docs at all**, 3 times per tempting task, and keep
-only the tasks where they break the rule at least twice. Only then compare the arms.
+## The comparison I never ran
 
-**2 of 14 tasks survived the screen.** Agents with no AGENTS.md and no ADRs kept the documented rules in 27 of the 33
-runs where a rule could be measured, and broke one in only 6. (In the other 9 runs, the grader review had removed
-every rule test.) The experiment stopped there, as pre-registered.
+The [Saleor screen](https://github.com/mohaqeq/unified-context-notation/blob/HEAD/research/docs/10-saleor-screen.md)
+was deliberately cheap. Give Haiku the code without `AGENTS.md` or the ADRs. Try each of the fourteen
+tickets three times. Keep a ticket if the agent breaks the rule at least twice. I needed six tickets
+before I'd spend another 150 or so runs on the comparison.
 
-## Why: the agents read the code
+I got **two**. One was the gift card. The other involved `settings.SITE_ID`, and all three attempts at
+that ticket also failed the behaviour tests.
 
-The interesting part is *how* they kept rules they had never been told:
+Of the 42 runs, nine had no rule test left after review. Of the 33 I could score, **27 kept the rule
+and six broke it**. I stopped there, as the plan required.
 
-- **Race-safe balance updates:** the agent found saleor's existing `gift_card_qs_select_for_update` helper and used it.
-- **"No signals":** the agent called the new logic explicitly from the existing balance paths, because that is what
-  the surrounding code does.
-- **A new management command:** the agent created the related settings row explicitly, not through a `post_save` hook.
-
-The task authors expected the shortcut: a signal, a read-modify-write loop, a module-level cache. An agent that reads
-the code next to its change doesn't take it. In a well-kept codebase, the correct pattern sits right where the change
-goes, and the code itself is the context.
-
-Across three repositories (sqlfluff, cosmicpython, saleor) I saw the same thing:
-
-1. **The code is the strongest context.** Agents copy local patterns. A rule that the surrounding code already follows
-   needs no documentation for an agent.
-2. **When a rule does get broken, a check catches it.** In every experiment, the arm with a checker in the loop had
-   zero violations, whether the checker was import-linter or UCN's validator. The checker did the work, not the
-   context.
-3. **Shorter context is cheaper.** That's true, but any tight summary would do; it isn't an argument for a new
-   notation.
+The patches help explain what happened. On a balance update the agent found
+`gift_card_qs_select_for_update` and used it to lock the row. Elsewhere it called the deactivation
+logic directly from the existing balance paths. A new management command created its settings row
+explicitly. Both changes respected the project's ban on Django signals. In each case there was a working
+example close to the edit.
 
 ## What I kept
 
-UCN is now a checker and governance tool, not an agent-context format. That part solved real problems in every trial:
+I still want one place to record a temporary exception, link a requirement to a test and generate the
+import checks. I kept UCN for that. I have little evidence that the notation itself helps an agent
+choose a better implementation. On Saleor I never even reached that comparison.
 
-- **One file for the rules**, compiled to import-linter and dependency-cruiser configs.
-- **Checks for rules that are not imports:** `only <glob> uses <regex>`, convention checks, and requirements linked to
-  test results.
-- **Governance the existing tools lack:** approved deviations that expire, and recorded conflicts between docs and code.
+Two parts of the experiment are worth repeating. Making the authors implement the shortcut showed
+that the Saleor graders could catch it. Publishing the tool calls alongside the scores answered a
+question about the pilot that the table alone couldn't. Did all 48 agents with a checker actually
+run it? I checked the transcripts. They did.
 
-## What I'd still like to know
+That leaves a question I like better than the one I started with. What happens when the working example
+next to the edit breaks the rule? I'd also like to try a new project with no examples at all, a rule
+whose only good example lives several directories away, and agents from other model families.
 
-Guidance could still matter where there is no good code to copy:
+The [project repository](https://github.com/mohaqeq/unified-context-notation) contains the format,
+tools, both pre-registrations, the 32 pilot and Saleor tickets, graders, results and tool-call logs.
+Claude models (Haiku, Sonnet and Fable) wrote the tasks, made the changes and did most of the reviews.
 
-- **Eroded codebases**, where the code next to a change shows the *wrong* pattern.
-- **Greenfield work**, where nothing exists yet.
-- **Weaker agents.**
-- **Rules whose correct pattern lives far from the change.**
+*Correction, 11 November 2026.* I originally reported that the agents without documentation kept the
+rules in 33 of 42 Saleor runs. Nine runs were unscorable. The correct figure is 27 of 33.
 
-The harness for testing that is ready and published: pinned tasks, proven graders, cross-model grader review and
-screening.
-
-## Lessons about running these experiments
-
-- **Pre-register, but make a ceiling count as "inconclusive".** My first decision rules turned "nothing happened" into
-  "supported".
-- **Screen before you compare.** Forty-two cheap runs saved me from about 150 runs comparing arms on tasks nobody
-  fails.
-- **Prove the temptation.** A grader must fail on a naive shortcut, or you're measuring nothing.
-- **Get a reviewer from another model family.** Same-model authors and reviewers share blind spots.
-- **Publish the tool-call logs.** "The agent ran the checker" should be something anyone can verify.
-
----
-
-Everything is open: the tool, the format, both pre-registrations, all 32 tasks with their hidden graders, the results,
-and the agents' tool-call logs. See [github.com/mohaqeq/unified-context-notation](https://github.com/mohaqeq/unified-context-notation).
-
-*The task authors, agents and most reviewers in these experiments were Claude models (Haiku, Sonnet, Fable). One
-grader review used Nvidia Nemotron.*
-
-*Correction (2026-11-11): an earlier version said the no-docs agents kept the rules in "33 of 42 runs". The right figure is 27 of the 33 runs where a rule could be measured (6 broke a rule; in 9 runs every rule test had been excluded by the grader review).*
-
-*Follow-up (2026-11-18): the next four studies test the "eroded codebase" case. See
-[Coding agents repeat the wrong precedent. Here is what stops them](/posts/2026-11-agents-repeat-the-wrong-precedent/).*
+*Follow-up, 18 November 2026.* I tested the case where the example is wrong in
+[another four studies](/posts/2026-11-agents-repeat-the-wrong-precedent/).

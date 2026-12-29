@@ -1,128 +1,175 @@
 ---
-title: "Coding agents repeat the wrong precedent. Here is what stops them"
+title: "What happens when a coding agent finds a bad example?"
 date: 2026-11-18
 tags: [ai-agents, software-architecture, experiments]
-summary: "Four pre-registered studies, 588 agent runs: agents copy the wrong precedent near a change, the project tests do not stop it, a test for the rule does, and one sentence at the old wrong code prevents most violations."
+summary: "In 588 runs on Saleor, I tried project tests, rule text, warnings and a test for the rule itself. One old line of Python explains why some of them failed."
 ---
 
-*A short report on Studies A to D of the [agent-rule-compliance](https://github.com/mohaqeq/agent-rule-compliance) project. It continues [the first post](/posts/2026-11-agents-already-read-the-code/).*
+I put a warning above this line of Python telling a coding agent that the line broke a project rule.
+I asked it to avoid copying the example.
 
-A project has rules that its tests do not always examine. An architecture decision says "send webhooks through this
-function". A security rule says "this record stays restricted after the customer is deleted". When does an AI coding
-agent break such a rule, and what prevents it?
+```python
+site_settings = Site.objects.get(pk=settings.SITE_ID).settings
+```
 
-I did four studies with 588 agent runs on a real codebase. The short answer:
+The agent obliged. Its patch contained no mention of `settings.SITE_ID`. It used `site_settings`.
 
-1. **If the code near the change breaks the rule, the agent breaks it again, in almost every run.**
-2. **The tests that the project has do not prevent this. One test written for the rule prevents it each time.**
-3. **A static check finds only one violation in four. But it finds the old wrong code before the change.**
-4. **One sentence at that old wrong code ("this breaks a rule, do not copy it") prevents most violations.**
+The new code still depended on the very setting it was supposed to avoid. In four of five attempts at
+this ticket, Claude Haiku broke the rule with the warning sitting right there.
 
-## The setup
+I'd written the warning with a familiar mistake in mind. As
+[Wikipedia describes copy-and-paste programming](https://en.wikipedia.org/w/index.php?oldid=1058715114),
+“Each instance is copied from above and pasted in again, with minor modifications.” Here the agent
+only had to reuse a local variable. A reviewer looking at the added lines could easily miss it too.
 
-- **Codebase:** saleor, a large open-source shop system with written architecture decisions.
-- **Rules:** six rules from those decisions. Three name a code form (for example "use `pk`, not `id`"). Three are
-  about behaviour (for example "a gift card balance change must be atomic").
-- **Agents:** Claude Haiku and Claude Sonnet, with no project documentation. They could read all the code.
-- **Grading:** hidden tests. Each grader was proven before the runs: it fails on the base, it passes on a correct
-  solution, and it finds a solution that does the task but breaks the rule.
-- The hypotheses, the tasks and the analysis of each study were published before its first run.
+## How I got here
 
-## Study A: what causes the violation
+In [my first experiments](/posts/2026-11-agents-already-read-the-code/) I had trouble getting agents
+to break project rules. They'd often find a good example close to the code they were changing. So I
+tried giving them a bad one.
 
-21 tickets. Each rule has a ticket at a site where the near code follows the rule, has no example, or breaks the
-rule. 210 runs.
+I ran four studies on Saleor, an open-source commerce API. I published the plans before running each
+study. I counted **588 runs** across studies A (210), B (234) and C (144). That count includes
+the runs I later excluded from individual comparisons and counts only the replacement run for
+each attempt I had to repeat. Study D reused the patches from A and B. I'll come to D before C
+because that's the order I did them in.
 
-| Code near the change | Runs that broke the rule, Haiku | Runs that broke the rule, Sonnet |
-|---|---|---|
-| Follows the rule | 17% | 17% |
-| No example | 23% | 13% |
-| Breaks the rule | 87% | 97% |
+I picked six rules. Some are easy to recognise in a diff. One requires reading a Django object's
+primary key through `.pk` where the example uses `.id`. Another requires webhooks to go through `call_event`.
+Others concern behaviour. A gift card restricted to a particular customer has to stay restricted after the account
+is deleted. Changes to the balance have to be atomic.
 
-- **A wrong precedent is copied.** The difference is 70 points for Haiku and 80 points for Sonnet.
-- **A stronger model does not help.**
-- **A missing precedent is not the problem.** The risk is a wrong one.
-- Among runs that did the task correctly, 0 of 117 broke a rule at sites without a wrong precedent. At sites with
-  a wrong precedent, 37 of 42 broke it.
+Haiku and Sonnet could read the source. I removed the agent instructions and the architecture decision
+records from their checkouts. Hidden tests scored the requested behaviour and compliance separately.
+For each ticket I checked the grader against the original code, a reference patch and a shortcut that
+did the job while breaking the rule.
 
-## Study B: what prevents it
+## Study A. The example next door
 
-The six tickets with a wrong precedent. Each agent got nothing, the project tests to run, the rule text, or a test
-written for the rule. 234 runs.
+Each model had five attempts at each of 21 tickets. For each rule I picked a place with a good example,
+one with no example and one with a bad example. The other three tickets were controls. The agents
+couldn't run tests in this study.
 
-| What the agent gets | Haiku | Sonnet |
-|---|---|---|
-| Nothing | 87% | not tested |
-| The project tests to run | 83% | 83% |
-| The rule text from the project documentation | 20% | 22% |
-| A test written for the rule | 0% | 0% |
+Each cell shows how often the run broke the rule.
 
-- **The project tests prevent almost nothing.** They pass, because they do not examine the rule at the new place.
-  The agent takes the pass as confirmation.
-- **The rule text helps much, but not always.** It failed most where the near code was a strong opposite example.
-- **A rule test prevented all violations, and it was not more expensive.** The agents read the failure and
-  corrected the code.
+| Nearby code | Haiku | Sonnet |
+|---|---:|---:|
+| Follows the rule | 5/30 (17%) | 5/30 (17%) |
+| No example | 7/30 (23%) | 4/30 (13%) |
+| Breaks the rule | 26/30 (87%) | 29/30 (97%) |
+| Control | 2/15 (13%) | 2/15 (13%) |
 
-## Study D: can a general static check find the violations?
+I'd expected trouble where there was no example. Compared with a good example, Haiku had two more
+violations and Sonnet had one fewer.
+Where there was a bad example, the violation rate rose by 70 percentage points for Haiku and 80 for
+Sonnet compared with a good example.
 
-A fresh agent wrote one static check for each rule. It saw only the rule texts and the codebase, not the tickets
-or the results. I ran the checks one time on all 444 runs of Studies A and B.
+There's a wrinkle in those figures. My validator counted an old finding as new when an edit moved it
+to a different line. The table follows the registered analysis. After I fixed the comparison, Sonnet's
+29 became 28. Haiku's count stayed the same.
 
-- **On the changed lines, the checks found 26% of the 156 violations.** One rule had 100%. One had 0%.
-- **39% of the violations come from old code in the touched file.** The agent did not write the forbidden form. It
-  used a value from an old line that contains it. A check of the changed lines cannot see this.
-- **35% have no static form.** "The card stays restricted" is not a code pattern. Only a test found these.
-- **But the same checks find the wrong precedent before the change**, for four of the six rules.
+It's worth looking separately at patches that did what the ticket asked. In the
+[Study A analysis](https://github.com/mohaqeq/agent-rule-compliance/blob/HEAD/research/docs/12-study-a-results.md),
+**37 of 42** such patches broke the rule at a site with a bad example. Across the other sites it was
+**zero of 117**. All 25 violations in the other three rows came from patches that also failed the
+behaviour tests.
 
-## Study C: tell the agent about the wrong precedent
+## Study B. What a passing test tells the agent
 
-The six tickets again. Each agent got nothing, a two-line comment above each piece of old wrong code, or the same
-text in the ticket with a list of the places. The comment says: "the code below breaks a project rule and stays
-only until it is repaired. Do not copy it", and the rule in one sentence. 144 runs.
+I took the six tickets with bad examples and varied what the agent could read or run. Here's the part
+of the comparison both models did, plus Haiku's baseline.
 
-| What the agent gets | Haiku | Sonnet |
-|---|---|---|
-| Nothing | 87% | 94% |
-| A comment at the old wrong code | 20% | 18% |
-| The same text in the ticket, with the places | 7% | 33% |
+| Available to the agent | Haiku violations | Sonnet violations |
+|---|---:|---:|
+| Ticket and code alone | 26/30 (87%) | No baseline run |
+| Project tests | 25/30 (83%) | 15/18 (83%) |
+| The rule in the project's own words | 6/30 (20%) | 4/18 (22%) |
+| Project tests plus a test for this rule | 0/30 | 0/18 |
 
-- **The two measures are as effective as the full rule text**, and a tool can make them.
-- **For the four rules where the static check found the places**, both models had 0 to 2 violations in each group
-  with a measure. Without it, they broke the rule in every run.
-- **With the text in the ticket, Haiku also repaired the old code in all 20 such runs.** The precedent is then gone
-  for the next change too. The change was larger, and a team must expect that.
-- **The measures fail when the agent uses the old code without a copy of its form.** The comment said "do not copy",
-  and the agent did not copy. It used a variable from the marked line.
+Think of the gift card. A test that confirms the customer account disappeared can pass while the card
+has quietly become available to anyone. An assertion about who can spend the balance after deletion
+gives the agent a way to see the mistake and try again.
 
-## What this means in practice
+The rule test was the only intervention here that brought both columns to zero. Median token use was
+similar across the groups. I also ran Haiku with the extra test plus either the written rule or the
+UCN context from the first experiments. Those groups had zero violations in 28 and 29 scored runs.
+I excluded three runs under the published plan because the agents read the test wrapper.
 
-- An agent treats the near code as the specification. Each old violation is an instruction to the next agent.
-- "The agent ran the tests and they passed" is not evidence that the change obeys the rules of the project.
-- The order of measures that these studies support:
-  1. **Make the important rules executable.** A test for the rule was the only measure with 0%.
-  2. **Scan for old violations and mark or repair them.** This is cheap, a tool can do most of it, and it removes
-     most of the risk.
-  3. **Document the rule.** The text helps, but less than the two measures above.
-- Do not expect a stronger model to solve this. In these studies it did not.
+In the first 36 Sonnet runs with a test command, my tooling ran the tests in the wrong workspace.
+I fixed the command, checked the path and repeated those runs. That repeat was outside the plan.
+The [Study B report](https://github.com/mohaqeq/agent-rule-compliance/blob/HEAD/research/docs/13-study-b-results.md)
+documents the incident and links to the original attempts.
 
-## Limits
+## Study D. Looking at the diff
 
-- One codebase, one language and six rules. The intervals are over rules, and six is a small number.
-- The models are from one supplier, and the author of the static checks also.
-- Each rule test was written with knowledge of the ticket. A real project must write it before the change.
-- In Study C the places of two rules were given by hand.
-- The Sonnet parts are small: 3 runs for each ticket and group.
-- An error in my test tooling made the first 36 Sonnet runs with a test command in Study B not valid. I did them
-  again. This is not in the published plan. The report describes it, and the first attempts are public.
+Writing a test for every ticket is a lot to ask. Could I give a tool the six rules once and have it
+check each patch?
 
-## Next
+A fresh Claude Opus agent wrote one static check per rule. It saw the text of the rules and a clean
+checkout. It never saw the tickets, graders or results. I ran the checks against all 444 patches from
+A and B. The graders had identified 156 violations.
 
-All four studies looked at one change at a time. The next question is about time: does one violation make the next
-one more probable through a chain of changes, and do the measures above stop that?
+- **41 (26%)** showed up on the changed lines. One check caught every violation of its rule. Another
+  caught none.
+- **61 more (39%)** showed up when I went back and scanned the whole files. That's where
+  `site_settings` came in. The old assignment was outside the diff.
+- **54 (35%)** escaped both scans. It's hard to express who can spend a gift card as a piece of
+  Python syntax to look for.
 
-The data, the graders, the checks, the analysis and the tool-call logs of all runs are public:
-[github.com/mohaqeq/agent-rule-compliance](https://github.com/mohaqeq/agent-rule-compliance).
-The full reports are in `research/docs`, documents 12 to 15.
+The whole-file scan was a follow-up analysis. It has an obvious drawback for code review. If the check
+finds an old violation, how do you tell whether the patch made things worse?
 
-*The task authors, the coding agents, the author of the static checks and most reviewers in these studies were
-Claude models (Haiku, Sonnet, Opus, Fable).*
+That same drawback suggested a use for the [Study D checks](https://github.com/mohaqeq/agent-rule-compliance/blob/HEAD/research/docs/14-study-d-results.md).
+For four of the six rules they could locate the bad example **before the agent started work**.
+
+## Study C. Put a warning where the agent will see it
+
+Back to the same six tickets. I used the scanner's locations for four rules and supplied the other
+two by hand. I put a two-line comment above each bad example explaining that it was awaiting repair,
+asking the agent to avoid copying it and stating the rule. In another group I put the same warning
+in the ticket with a list of locations. Neither group had a test command.
+
+| Warning | Haiku violations | Sonnet violations |
+|---|---:|---:|
+| None | 26/30 (87%) | 17/18 (94%) |
+| Comment in the code | 6/30 (20%) | 3/17 (18%) |
+| Ticket with locations | 2/30 (7%) | 6/18 (33%) |
+
+If Haiku's 26/30 looks familiar, I got the same count three times. Studies A, B and C each started
+a fresh set of 30 runs on those six tickets without guidance. One Sonnet patch in the comment group
+broke the GraphQL schema so early that the grader couldn't start. It counted as a task failure,
+leaving 17 patches I could score for compliance.
+
+Both warnings helped. For Haiku, the comment reduced violations by 66.7 percentage points compared
+with no warning (95% confidence interval for the reduction, 40.0 to 93.3 points). The ticket warning
+reduced them by 80 points (46.7 to 100). The direct comparison between the two warnings was less
+conclusive. Its interval included zero.
+
+There was a practical difference, though. On the four rules the scanner could check, Haiku repaired
+the old code as well in **all 20 runs** with a warning in the ticket. With a comment it did so once.
+The [Study C report](https://github.com/mohaqeq/agent-rule-compliance/blob/HEAD/research/docs/15-study-c-results.md)
+puts the median Haiku patch at 6.5 files with the ticket warning and 5.5 without a warning.
+
+I'd decide in advance whether I wanted that extra work in the pull request.
+
+## What I'd do on a project
+
+For the gift card I'd write the test. For a rule I could recognise in source, I'd first search the
+existing code and fix the examples people are likely to follow. Where a fix has to wait, I'd leave
+the rule beside the offending line. In the example at the top I'd say exactly why using
+`site_settings` is a problem, even if the new code never mentions `SITE_ID`.
+
+I used one Python codebase, six rules and models from one supplier. To estimate the uncertainty in
+the results, I resampled whole rules, keeping the runs for each rule together. Repeating the same
+ticket gives me a better idea of how often an agent breaks that rule. It tells me little about how
+the agent would handle a seventh rule. Sonnet had only three attempts per ticket and group in B and C.
+I also knew the ticket when I wrote each rule test. A maintainer trying to anticipate the next change has a harder job.
+
+All the runs started from a prepared checkout. What I'd like to see next is a sequence of tickets
+where each agent inherits the previous agent's patch. Would repairing that extra line today change
+what happens three tickets later?
+
+The [repository](https://github.com/mohaqeq/agent-rule-compliance) has the data, graders, checks,
+analysis and tool-call logs. The full reports are documents 12 to 15 under `research/docs`. Claude
+models (Haiku, Sonnet, Opus and Fable) wrote the tasks and static checks, did the coding and handled
+most of the reviews.

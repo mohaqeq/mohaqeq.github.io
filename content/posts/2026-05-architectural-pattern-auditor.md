@@ -1,71 +1,84 @@
 ---
-title: "Discovering a codebase's architecture instead of declaring it"
+title: "How I work out the architecture of an unfamiliar codebase"
 date: 2026-05-24
 tags: [software-architecture, tools, ai-agents, static-analysis]
-summary: "An agent skill that finds the architectural patterns and anti-patterns a repository actually has, across 13 languages, and grades each one with file:line evidence."
+summary: "A directory called domain is a clue. An import of SQLAlchemy inside it is another. My architecture auditor looks for both and shows where it found them."
 ---
 
-Architecture tools usually start from a rule you have already written down. ArchUnit, import-linter and
-dependency-cruiser are excellent at *enforcing* "the domain must not import the web layer". But when you open an
-unfamiliar codebase, the first question is different: *what architecture does this actually have?* Is it layered,
-hexagonal, a modular monolith or a big ball of mud? Where does it break its own pattern?
+When I see `domain`, `ports` and `adapters` side by side in a checkout, my first guess is that somebody
+had hexagonal architecture in mind. Then I open a file under `domain` and find this.
 
-I built [architectural-pattern-auditor](https://github.com/mohaqeq/architectural-pattern-auditor) to answer that. It
-is a Claude Code [agent skill](https://agentskills.io/specification), but every step is a plain script you can run
-without an AI.
-
-## What it produces
-
-Two files: `architecture-audit.md` for humans and `architecture-audit.json` for tools. Findings are grouped in three
-levels:
-
-- **Macro, the system shape:** monolith, modular monolith, microservices, event-driven, hexagonal, clean/onion,
-  layered, CQRS, event sourcing, serverless, plugin architecture and more.
-- **Meso, components:** MVC/MVVM/MVP, repository, unit of work, service layer, DDD aggregate, saga, outbox, circuit
-  breaker, strangler fig, API gateway and others.
-- **Micro, idioms:** the classic design patterns (factory, builder, strategy, observer, decorator, adapter…) and
-  dependency injection.
-
-It also looks for anti-patterns: big ball of mud, distributed monolith, anemic domain model, god object, circular
-dependencies, layering violations, leaky abstractions, shotgun surgery and feature envy.
-
-## How it works
-
-A pipeline of five scripts:
-
-```bash
-python scripts/scan_repo.py          --root "$ROOT" --mode quick --out "$OUT"
-python scripts/build_import_graph.py --root "$ROOT" --out "$OUT/graph.json"
-python scripts/detect_layers.py      --graph "$OUT/graph.json" --out "$OUT/layers.json"
-python scripts/detect_patterns.py    --root "$ROOT" --inventory "$OUT/inventory.json" \
-                                     --graph "$OUT/graph.json" --layers "$OUT/layers.json" --out "$OUT/findings.json"
-python scripts/render_report.py      --findings "$OUT/findings.json" --template templates/audit-report.md.j2 ...
+```python
+from sqlalchemy import Column
 ```
 
-It inventories the repository, builds an import graph across **13 languages** (Python, TypeScript/JavaScript, Java,
-Kotlin, Scala, Groovy, Go, Rust, C#, Ruby, PHP, Swift, Dart), infers layers from the graph, and then runs structural
-checks per pattern. `--mode quick` uses folder and name heuristics for a first pass; `--mode deep` runs the full
-per-file checks.
+Is this the one place somebody took a shortcut, or does every domain object in the project know how
+to store itself in a database? The directory tree looks convincing either way.
 
-## Conservative by design
+[Wikipedia](https://en.wikipedia.org/w/index.php?oldid=997844316) calls this *software architecture recovery*
+and defines it as “a set of methods for the extraction of architectural information from lower level
+representations of a software system, such as source code.”
 
-The easiest way to make a tool like this useless is to let it guess. So it has three rules:
+For [architectural-pattern-auditor](https://github.com/mohaqeq/architectural-pattern-auditor) I started
+with two things I can get from a checkout on a laptop. Where do the files live, and which way do the
+dependencies run?
 
-1. **No pattern without two independent structural signals.** A folder called `domain/` alone proves nothing.
-2. **Every "Incorrect" verdict carries file:line evidence**, so a human can check it in seconds.
-3. **Degradation is visible.** It works offline and degrades gracefully: without ripgrep it uses a pure-Python grep;
-   without networkx, a bounded depth-first search for cycles; without jinja2, a small built-in template engine. Every
-   fallback is recorded in the findings and shown in the report's appendix, so you know how much to trust a run.
+## Following an import
 
-## Why it's a skill
+The first script inventories the files. A second resolves imports and builds a graph, with an arrow
+from each importer to the file it uses. A third groups files into layers. By this point the auditor
+can ask whether an adapter imports the domain or the domain imports the adapter.
 
-Inside Claude Code you can just ask: *"audit the architecture of this repo"*, *"is this hexagonal?"*, *"find
-architectural anti-patterns"*. The agent runs the scripts and reads the evidence. The deterministic scripts do the
-detecting, and the model explains the results. Per-language cheatsheets of idiomatic signals and a pattern catalogue
-ship with the skill as references.
+The pattern checks come next. The hexagonal check looks for the directories above, examines dependencies
+between them and searches domain files for references to infrastructure libraries. SQLAlchemy is on that
+list, along with Django, Spring, Hibernate and others. A text match can turn up in a comment, which is
+one reason I want the line in front of me.
 
-## Where it fits
+I set two ground rules for the report. It takes two independent structural clues to claim a pattern.
+An *Incorrect* verdict should point to a file and line where you can check the claim. If all I have is
+a folder layout and I couldn't resolve the imports, the direction of the dependencies is still an open
+question.
 
-This is the *discovery* half of architecture work. Enforcement is the other half, and I explored it later in a much
-larger experiment: [a checked notation for rules and decisions](/posts/2026-11-agents-already-read-the-code/). Discover
-first, then write down the rules you want to keep, then let a checker hold the line.
+## Running the scripts
+
+The auditor needs Python 3.9 or later. From its checkout, set `ROOT` to the project you want to examine.
+
+```bash
+ROOT=/path/to/your/project
+OUT="$ROOT/.architecture-audit"
+
+python3 scripts/scan_repo.py --root "$ROOT" --mode quick --out "$OUT"
+python3 scripts/build_import_graph.py --root "$ROOT" --out "$OUT/graph.json"
+python3 scripts/detect_layers.py --graph "$OUT/graph.json" --out "$OUT/layers.json"
+python3 scripts/detect_patterns.py --root "$ROOT" --mode quick \
+  --inventory "$OUT/inventory.json" --graph "$OUT/graph.json" \
+  --layers "$OUT/layers.json" --out "$OUT/findings.json"
+python3 scripts/render_report.py --findings "$OUT/findings.json" \
+  --out "$ROOT/architecture-audit.md" --out-json "$ROOT/architecture-audit.json"
+```
+
+The quick pass relies heavily on names and paths. Change both occurrences of `quick` to `deep` for the
+per-file checks. The import graph covers 13 language groups, counting TypeScript and JavaScript together.
+The others are Python, Java, Kotlin, Scala, Groovy, Go, Rust, C#, Ruby, PHP, Swift and Dart.
+
+## Reading the report
+
+I start at the back of `architecture-audit.md`. The tooling appendix tells me what ran. Missing Jinja2
+changes how the report gets printed. Missing NetworkX matters more if I'm investigating a cycle, because
+the fallback search stops at depth eight. There's a Python fallback for ripgrep too. The JSON report
+records these details for other tools.
+
+The catalogue separates questions about the system as a whole (a modular monolith, say) from questions
+about components (repositories, outboxes) and local idioms (factories, strategies). It also describes
+trouble spots such as dependency cycles and breaks between layers. The scripts cover a subset of the
+catalogue so far.
+
+I packaged the scripts as a Claude Code [skill](https://agentskills.io/specification) so I can ask a
+question like “Where does the domain depend on the web layer?” and have Claude walk me through the
+findings. I still have to decide what to do about that SQLAlchemy import. Perhaps the team is happy
+with it.
+
+If the team wants to keep SQLAlchemy out of the domain, I'd put that rule in import-linter.
+In [a later experiment](/posts/2026-11-agents-already-read-the-code/) I tried generating the
+import-linter configuration for Python and the dependency-cruiser configuration for TypeScript
+from the same notation.

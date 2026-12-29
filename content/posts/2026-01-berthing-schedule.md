@@ -2,52 +2,62 @@
 title: "A berth planning board as a native web component"
 date: 2026-01-04
 tags: [typescript, web-components, lit, ui, logistics]
-summary: "A Gantt-like, drag-and-drop schedule of vessels at a port's berths, built with Lit and TypeScript as a standards-based custom element."
+summary: "Drag a vessel sideways and it moves along the quay. Drag it down and it arrives later. How I made those two edits work in a Lit custom element."
 ---
 
-Port operations have a planning problem that looks simple and isn't. Vessels arrive, occupy a stretch of quay for a
-while, and leave. Two ships cannot overlap in space and time, and the plan changes all day. Planners need a board where
-they can *see* the quay over time and move things with the mouse.
+A ship due to leave at six has to stay until eight. The next ship is due at seven. Is there a problem?
 
-I built such a board as a reusable web component:
-[mohaqeq/berthing-schedule](https://github.com/mohaqeq/berthing-schedule), with a live demo at
-[berthing.netlify.app](https://berthing.netlify.app/).
+It depends on how much of the quay each ship needs. If you have the
+[demo](https://berthing.netlify.app/) open, look across the top for the berths and the bollards, the posts
+where the lines are tied. Time runs down the page. Put a finger on seven o'clock and follow that line
+across the board. You can see which stretches of quay are still free.
 
-## What it does
+I built [berthing-schedule](https://github.com/mohaqeq/berthing-schedule) so a planner could try a different
+arrangement right there on the chart.
 
-- **A Gantt-like view of the quay:** berths (and bollards) along one axis, time along the other, and each vessel call as
-  a box.
-- **Drag and drop:** move a vessel to another berth or time, or resize it to change arrival and departure.
-- **More than ships:** non-working periods such as maintenance or planning blocks are items on the board too.
-- **Guard rails:** lock options, voyage timing management and automatic timing adjustments keep the plan consistent
-  while you edit it.
-- **Navigation:** keyboard control, zoom from 0.5× to 2×, and scroll tracking. An event log shows what happened.
-- **Styling from outside:** berths, bollards, timeline periods and colours are configurable, and the look is themed with
-  CSS custom properties.
+## Where a ship can go
 
-## Why a web component
+In the discrete version of the scheduling problem, a berth number tells you where to put the ship.[^berth]
+On the board I wanted to slide a vessel along the same berth. A vessel call has a bollard at each
+end. The distance between them gives the box its width, just as the time between arrival and departure
+gives it its height. I can use the same coordinates to block off a stretch of quay for maintenance.
 
-The board had to drop into any host application, whatever framework it uses, or none. A native custom element does
-exactly that. The host writes `<berthing-schedule>`, sets properties and listens to events.
+Try dragging an unlocked vessel sideways. The component converts the distance your mouse travelled into
+metres along the quay and looks up the nearest bollard for each end. Drag down instead and both times move,
+rounded to the hour. If the voyage includes times for anchoring, starting work and unberthing, those move
+with it.
 
-[Lit](https://lit.dev/) makes custom elements pleasant without turning them into a framework. The component is split
-into small parts: `quay-panel`, `timeline-panel`, `grid-lines`, `corner-box` and `vessel-box`, composed by the main
-`berthing-schedule` element. Types live in one `types.ts`. TypeScript targets ES2022, and Vite serves the demo and
-builds the bundle.
+For the ship that's leaving two hours late, grab the bottom edge. The arrival stays put. Now you can see
+whether moving the *next* ship a few bollards along would help.
 
-## Things that were harder than expected
+## The font size matters
 
-- **Time and pixels are two coordinate systems.** Every drag, resize and zoom converts between them. Keeping one
-  well-tested conversion in one place avoids off-by-one-hour bugs.
-- **Drag-and-drop must respect the domain**, not just the mouse: locked items, minimum durations, and what happens to
-  the next voyage when you stretch this one.
-- **Two scroll axes plus zoom** in a grid with fixed headers is a classic source of misaligned rows. Separate panels with
-  synchronised scrolling worked better than one giant scrolling element.
+Try the demo's zoom slider, which goes from 0.5× to 2×. All `setZoom` does after checking the range
+is change the font size. The board measures the quay in `em` per metre and the timeline in `em` per hour.
+At 1× the font is 14 pixels and the demo allows two `em` per hour. Dragging 28 pixels down moves a vessel
+one hour. Double the zoom and the same hour takes 56 pixels.
 
-## Try it
+The drag handlers read the computed font size. Otherwise the chart would look fine at twice the size
+and the ship would move twice as far as the pointer.
+
+## Putting it in a page
+
+The host page uses a single `<berthing-schedule>` element. It supplies the berths, bollards, time range,
+calls and lock settings through properties, and listens for events. The demo logs those events as you edit,
+scroll or use the keyboard. CSS custom properties control the colours.
+
+I used [Lit](https://lit.dev/) to put the pieces together. The `quay-panel` and `timeline-panel` each follow
+one direction of scrolling. The `corner-box` stays still, and the `vessel-box` elements move over the
+`grid-lines`. Keeping the headers separate made it much easier to see which panel was out of step.
+
+To run the demo locally, start Vite from the checkout.
 
 ```bash
 npm install
-npm run dev     # the demo page
-npm run build   # the distributable component
+npm run dev
 ```
+
+`npm run build` produces the component bundle. The TypeScript target is ES2022.
+
+[^berth]: “In the discrete problem, the quay is viewed as a finite set of berths.”
+    Wikipedia contributors, [Berth allocation problem](https://en.wikipedia.org/w/index.php?oldid=1042976528).
