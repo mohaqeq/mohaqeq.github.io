@@ -5,6 +5,8 @@ tags: [ai-agents, experiments, kotlin, llm]
 summary: "I wanted to know how well a local model, driven by Claude Code and by Codex, writes code and solves problems. It made every test pass and found its own way through the code. Its reasoning showed it could see a better design and a safer fix, and with a one-line brief it chose the simpler ones."
 ---
 
+I wanted to know how well a local model, given a coding agent, can write code and solve problems.
+
 The brief was one line: "You are the owner of this repository, so you write the solution code yourself. Make the
 failing tests of ch01-s2 green." From that, Claude Code, running a model on my laptop, found six failing tests, read
 the code around them, and wrote nine functions and a helper in a single pass. The first test run after its edits was
@@ -13,8 +15,8 @@ green.
 The same solution could make up to two full copies of its inputs before an addition, and it let the tensor
 constructor accept data it used to reject. Neither problem showed up in any check of the project.
 
-I wanted to know how well a local model, given a coding agent, can write code and solve problems. Those two results
-from one run are most of the answer, and the reasoning text of the second agent shows what the model weighed.
+Those two results from one run are most of the answer, and the reasoning text of the second agent shows what the
+model weighed.
 
 ## The task and the setup
 
