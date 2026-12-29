@@ -43,24 +43,25 @@ For example, replace “The component provides intuitive scheduling capabilities
 observation a reader can check in the demo. “Drag the bottom edge down an hour. The ship leaves an
 hour later and its arrival time stays put.”
 
-## Use older sources carefully
+## Use older sentence patterns throughout
 
-Quotations are optional. When a definition or historical observation helps explain the example,
-prefer a short passage published before **1 January 2022**, ideally in an archived Wikipedia
-revision. One well-chosen quotation usually suffices.
+Study prose published before **1 January 2022**. Prefer dated Wikipedia revisions or archived
+technical writing. Check the revision date in the page history. A page created in 2008 may have
+been rewritten last week.
 
-1. On Wikipedia, open the page history, select a revision dated before the cutoff and check the
-   wording in that revision. Save its permanent link, including the numeric `oldid`. For other
-   websites, check the text against a dated edition or archived copy. If you cannot verify the
-   wording and date, leave the quotation out.
-2. Quote only the words you need. Use quotation marks or a Markdown blockquote, name the source
-   and link directly to the revision. Credit the original speaker or writer if the article quotes
-   someone else. Use a footnote when the quotation would interrupt a walkthrough.
-3. Explain how the passage relates to the work. Leave it out if it adds nothing. Write the rest
-   in fresh prose and cite borrowed ideas. Never splice unattributed sentences into the author's account.
+1. Pick several sentences that do different jobs, such as describing a sequence, explaining an
+   exception or comparing two measurements. Note how the clauses fit together and where the
+   writer puts the important detail. Set the originals aside.
+2. Apply those patterns from the opening through the final paragraph. Write each sentence from
+   the project's own evidence. Vary sentence length and clause order as the explanation develops.
+   Never paste source sentences or rewrite them by swapping a few words.
+3. Keep the examples and any working notes out of the post. Omit quotations, credits and
+   footnotes for style models. Keep links to the code, data and reports readers need to check
+   the article's claims.
 
-Use the project's own code, release or report for implementation details. An old reference can explain
-parallel rendering. Only the renderer can tell you whether it schedules a row, a pixel or a sample.
+For instance, try a sentence that names a condition first and gives its visible consequence last.
+“When the catcher spans the screen, even a ball that jumps past the bottom in one step scores a point.”
+Then explain why. “The game checks for a catch before it checks for a miss.”
 
 ## Make the evidence easy to inspect
 
