@@ -41,6 +41,7 @@ code, pre, .post-meta, .entry-footer, .archive-meta {
   transform: rotate(45deg) translateY(-0.08em);
 }
 #menu a:hover, .post-content a, .toc a:hover { color: var(--accent); }
+.menu-rss { vertical-align: middle; }
 .post-content a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 
 /* home intro: a left rule instead of a card */
