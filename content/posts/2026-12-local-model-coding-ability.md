@@ -1,5 +1,5 @@
 ---
-title: "A 95B model on my laptop solved a six-step coding task and then opted for the simpler version."
+title: "A 95B model on my laptop solved a six-step coding task and then opted for the simpler version"
 date: 2026-12-29
 tags: [ai-agents, experiments, kotlin, llm]
 summary: "I wanted to know how well a local model, driven by Claude Code and by Codex, writes code and solves problems. It made every test pass and found its own way through the code. Its reasoning showed it could see a better design and a safer fix, and with a one-line brief it chose the simpler ones."
