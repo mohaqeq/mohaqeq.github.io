@@ -161,3 +161,6 @@ A sharper test of problem solving would take away the help this one gave. It wou
 bug, set a feature with no tests so that the agent writes them, and give a requirement and a performance target
 with no design hint. Each task would run several times, beside a cloud model on the same briefs. A performance test
 in the suite would also show whether the model writes the better loop once something checks for it.
+
+I have since run [that test](/posts/2026-12-local-model-without-tests/), though mostly with one run per task and still
+without a cloud model.
